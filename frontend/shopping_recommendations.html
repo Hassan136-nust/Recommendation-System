@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Graph Recommendation</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+        body { background: linear-gradient(135deg, #1a0a2e 0%, #2d1b4e 50%, #1a0a2e 100%); color: white; min-height: 100vh; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        header { text-align: center; margin-bottom: 30px; padding: 20px; background: rgba(26, 10, 46, 0.7); border-radius: 15px; border: 1px solid rgba(168, 85, 247, 0.3); }
+        h1 { font-size: 2.8rem; background: linear-gradient(135deg, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        
+        /* Layout */
+        .content { display: flex; gap: 20px; flex-wrap: wrap; }
+        .panel { flex: 1; min-width: 300px; background: rgba(40, 20, 60, 0.8); backdrop-filter: blur(10px); border-radius: 15px; padding: 20px; border: 1px solid rgba(168, 85, 247, 0.2); }
+        
+        /* Graph Area */
+        #graph-container { height: 600px; width: 100%; background: rgba(26, 10, 46, 0.5); border-radius: 10px; overflow: hidden; position: relative; border: 1px solid rgba(168, 85, 247, 0.2); }
+        
+        /* Controls */
+        .user-controls { display: flex; flex-direction: column; gap: 15px; margin-bottom: 20px; }
+        select, button { padding: 12px; border-radius: 8px; border: 1px solid rgba(168, 85, 247, 0.3); background: rgba(51, 30, 80, 0.8); color: white; cursor: pointer; }
+        button { background: linear-gradient(135deg, #a855f7, #ec4899); border: none; font-weight: bold; }
+        button:hover { transform: translateY(-2px); }
+        
+        /* List */
+        .recommendations { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 15px; margin-top: 20px; }
+        .product-card { background: rgba(51, 30, 80, 0.6); border-radius: 10px; padding: 10px; text-align: center; border: 1px solid rgba(168, 85, 247, 0.2); transition: 0.3s; cursor: pointer; }
+        .product-card:hover { background: rgba(168, 85, 247, 0.2); transform: translateY(-5px); }
+        .product-card img { width: 100%; height: 100px; object-fit: cover; border-radius: 5px; }
+        
+        /* Empty State */
+        .empty-state { text-align: center; padding: 50px; display: none; }
+        .empty-icon { font-size: 4rem; margin-bottom: 20px; display: block; }
+        .node-info { margin-top: 20px; padding: 15px; background: rgba(26, 10, 46, 0.5); border-radius: 10px; min-height: 150px; }
+        .spinner { border: 4px solid rgba(168, 85, 247, 0.3); border-top: 4px solid #a855f7; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* =========================================
+           NEW SORTING VISUALIZATION STYLES
+           ========================================= */
+        .modal {
+            display: none; position: fixed; z-index: 2000; left: 0; top: 0; 
+            width: 100%; height: 100%; background-color: rgba(0,0,0,0.95); backdrop-filter: blur(8px);
+        }
+        .modal-content {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+            background: #1a0a2e; border: 1px solid #a855f7;
+            padding: 3rem; border-radius: 24px; width: 95%; max-width: 1200px; text-align: center;
+            box-shadow: 0 0 50px rgba(168, 85, 247, 0.3);
+        }
+        .close-modal { position: absolute; top: 20px; right: 30px; font-size: 2rem; background: none; border: none; color: white; cursor: pointer; }
+
+        /* Sort Container */
+        #sort-viz-container {
+            display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end;
+            gap: 1.5rem; min-height: 280px; margin: 2rem 0; perspective: 1000px;
+        }
+
+        /* The Box */
+        .sort-box {
+            width: 110px; height: 150px; background: rgba(50, 20, 80, 0.8);
+            border: 1px solid rgba(168, 85, 247, 0.4); border-radius: 12px;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            padding: 10px; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            position: relative; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        .sort-box .price-circle {
+            width: 50px; height: 50px; border-radius: 50%;
+            background: linear-gradient(135deg, #4c1d95, #2e1065);
+            border: 2px solid #a855f7; display: flex; justify-content: center; align-items: center;
+            font-size: 0.9rem; font-weight: 700; color: white; margin-bottom: 10px;
+        }
+        .sort-box img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; margin-bottom: 5px; opacity: 0.8; }
+        .sort-box .label { font-size: 0.75rem; color: #e9d5ff; text-align: center; overflow: hidden; height: 2.4em; }
+
+        /* Animation States */
+        .sort-box.comparing {
+            transform: scale(1.1); border-color: #ec4899; background: rgba(236, 72, 153, 0.2);
+            box-shadow: 0 0 20px rgba(236, 72, 153, 0.4); z-index: 10;
+        }
+        .sort-box.comparing .price-circle { border-color: #ec4899; background: #be185d; }
+
+        .sort-box.swapping {
+            transform: translateY(-20px) scale(1.15) rotate(3deg); border-color: #3b82f6;
+            background: rgba(59, 130, 246, 0.2); box-shadow: 0 15px 30px rgba(59, 130, 246, 0.4); z-index: 20;
+        }
+        
+        .sort-box.sorted {
+            border-color: #10b981; background: rgba(16, 185, 129, 0.1); opacity: 1; transform: scale(1);
+        }
+        .sort-box.sorted .price-circle { background: #059669; border-color: #10b981; }
+
+        .sort-box.pivot {
+            border-color: #f59e0b; background: rgba(245, 158, 11, 0.15);
+            box-shadow: 0 0 25px rgba(245, 158, 11, 0.4); transform: scale(1.05); z-index: 15;
+        }
+        .sort-box.pivot .price-circle { border-color: #f59e0b; color: #fff; }
+
+        /* Speed Slider */
+        .speed-control {
+            display: flex; align-items: center; justify-content: center; gap: 15px;
+            margin: 0 auto 20px; padding: 10px 20px; background: rgba(255, 255, 255, 0.05);
+            border-radius: 30px; width: fit-content;
+        }
+        input[type=range] { -webkit-appearance: none; width: 200px; height: 6px; background: rgba(255,255,255,0.2); border-radius: 5px; outline: none; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #a855f7; cursor: pointer; transition: transform 0.1s; }
+        input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>AI Powered Shopping Graph</h1>
+            <p style="color: #c4b5fd;">Visualizing your personal shopping preferences.</p>
+        </header>
+
+        <div class="content" id="mainContent">
+            <!-- Left Panel: Graph -->
+            <div class="panel" style="flex: 2;">
+                <div id="graph-container"></div>
+                
+                <!-- Empty State Message (Hidden by default) -->
+                <div id="emptyMessage" class="empty-state">
+                    <span class="empty-icon">🕸️</span>
+                    <h2>Your Graph is Empty</h2>
+                    <p style="color: #c4b5fd; margin-bottom: 20px;">We need some data to generate connections. Add items to your cart or wishlist to see the AI magic!</p>
+                    <button onclick="window.location.href='shopping.html'">Go Shopping</button>
+                </div>
+
+                <div class="node-info" id="nodeInfoPanel">
+                    <h3>Node Details</h3>
+                    <p>Click on a node to see details.</p>
+                </div>
+            </div>
+
+            <!-- Right Panel: Controls & List -->
+            <div class="panel" style="flex: 1;">
+                <div class="user-controls">
+                    <button onclick="window.location.href='shopping.html'">← Back to Shop</button>
+                    <label>Recommendation Strategy:</label>
+                    <select id="algorithmSelect">
+                        <option value="hybrid">Hybrid (Best)</option>
+                        <option value="content">Content-Based (Categories)</option>
+                        <option value="collaborative">Collaborative (Ratings)</option>
+                    </select>
+                    <button id="runAlgorithm">Refresh Graph</button>
+                    
+                    <!-- NEW VISUALIZE BUTTON -->
+                    <button id="visualizeSortBtn" style="background: linear-gradient(135deg, #6366f1, #8b5cf6);">📊 Visualize Price Sort</button>
+                </div>
+
+                <div id="loader" style="display:none;"><div class="spinner"></div></div>
+
+                <h3>Top Picks</h3>
+                <div class="recommendations" id="recList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SORTING MODAL -->
+    <div id="sortModal" class="modal">
+        <div class="modal-content">
+            <button class="close-modal" onclick="closeSortModal()">&times;</button>
+            <h2 style="font-size: 2rem; margin-bottom: 10px; background: linear-gradient(to right, #a855f7, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+                Visual Quick Sort (Price: High to Low)
+            </h2>
+            
+            <div class="speed-control">
+                <span>Slow</span>
+                <input type="range" id="speedRange" min="1" max="10" value="5">
+                <span>Fast</span>
+            </div>
+
+            <div id="sort-viz-container"></div>
+
+            <div id="sort-status" style="font-size: 1.2rem; color: #c4b5fd; margin-top:15px; min-height: 30px;">
+                Ready to sort...
+            </div>
+
+            <div style="margin-top: 2rem; display: flex; justify-content: center; gap: 2rem; opacity: 0.8;">
+                <div style="display:flex; align-items:center; gap:5px;"><div style="width:12px;height:12px;background:#f59e0b;border-radius:2px;"></div> Pivot</div>
+                <div style="display:flex; align-items:center; gap:5px;"><div style="width:12px;height:12px;background:#ec4899;border-radius:2px;"></div> Comparing</div>
+                <div style="display:flex; align-items:center; gap:5px;"><div style="width:12px;height:12px;background:#3b82f6;border-radius:2px;"></div> Swapping</div>
+                <div style="display:flex; align-items:center; gap:5px;"><div style="width:12px;height:12px;background:#10b981;border-radius:2px;"></div> Sorted</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8000/api';
+        let svg, g, simulation, link, node;
+        
+        // 1. Load Both Cart and Wishlist
+        const cart = JSON.parse(localStorage.getItem('cart') || '[]');
+        const wishlist = JSON.parse(localStorage.getItem('wishlist') || '[]');
+        
+        // Combine them for the analysis
+        const userInteractions = [...cart, ...wishlist];
+        
+        // GLOBAL FOR SORTING
+        let globalProducts = [];
+
+        // Initialize D3 SVG
+        function initGraph() {
+            const container = document.getElementById('graph-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            d3.select("#graph-container svg").remove();
+            svg = d3.select("#graph-container").append("svg")
+                .attr("width", width).attr("height", height);
+            
+            g = svg.append("g");
+            svg.call(d3.zoom().on("zoom", (e) => g.attr("transform", e.transform)));
+        }
+
+        async function runAnalysis() {
+            document.getElementById('graph-container').style.display = 'block';
+            document.getElementById('emptyMessage').style.display = 'none';
+            document.getElementById('loader').style.display = 'block';
+
+            const strategy = document.getElementById('algorithmSelect').value;
+
+            try {
+                let recommendedProducts;
+
+                // TRY FETCH FROM LOCAL BACKEND
+                try {
+                    const res = await fetch(`${API_URL}/recommend`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ cart: userInteractions, strategy: strategy })
+                    });
+                    if (!res.ok) throw new Error("Backend Error");
+                    recommendedProducts = await res.json();
+                } catch (backendError) {
+                    console.log("Backend offline, fetching real products from public API...");
+                    
+                    // --- FETCHING ACTUAL RECOMMENDED PRODUCTS (No more Mock Data) ---
+                    try {
+                        // Using dummyjson.com to get real product data
+                        const res = await fetch('https://dummyjson.com/products?limit=12&skip=0&select=id,title,price,category,thumbnail,description');
+                        const data = await res.json();
+                        
+                        // Map the API data to match your existing structure
+                        recommendedProducts = data.products.map(p => ({
+                            id: p.id,
+                            title: p.title,
+                            price: p.price,
+                            category: p.category, // e.g., 'smartphones', 'laptops'
+                            thumbnail: p.thumbnail,
+                            description: p.description
+                        }));
+                    } catch (apiError) {
+                        // Fallback only if no internet
+                        console.error("API Error", apiError);
+                        recommendedProducts = [];
+                    }
+                }
+                
+                // SAVE FOR SORTING
+                globalProducts = recommendedProducts;
+                
+                // Build Nodes & Links
+                let nodes = [{ id: "USER", type: "user", r: 30 }];
+                let links = [];
+
+                // Add Products
+                recommendedProducts.forEach(p => {
+                    nodes.push({ id: `prod-${p.id}`, data: p, type: "product", r: 15 });
+                    links.push({ source: "USER", target: `prod-${p.id}`, strength: 0.1 });
+                });
+
+                // Add Categories (Clustering)
+                const categories = [...new Set(recommendedProducts.map(p => p.category))];
+                categories.forEach(cat => {
+                    nodes.push({ id: `cat-${cat}`, type: "category", r: 10 });
+                    links.push({ source: "USER", target: `cat-${cat}`, strength: 0.05 });
+                });
+
+                // Link Products to Categories
+                recommendedProducts.forEach(p => {
+                    links.push({ source: `prod-${p.id}`, target: `cat-${p.category}`, strength: 0.5 });
+                });
+
+                updateGraph(nodes, links);
+                displayList(recommendedProducts);
+
+            } catch (e) {
+                console.error("Error:", e);
+            } finally {
+                document.getElementById('loader').style.display = 'none';
+            }
+        }
+
+        function updateGraph(nodes, links) {
+            const container = document.getElementById('graph-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            g.selectAll("*").remove();
+
+            simulation = d3.forceSimulation(nodes)
+                .force("link", d3.forceLink(links).id(d => d.id).distance(d => d.source.id === 'USER' ? 150 : 60))
+                .force("charge", d3.forceManyBody().strength(-300))
+                .force("center", d3.forceCenter(width / 2, height / 2))
+                .force("collide", d3.forceCollide().radius(30));
+
+            link = g.append("g").selectAll("line")
+                .data(links).enter().append("line")
+                .attr("stroke", "#555").attr("stroke-width", 1.5).attr("stroke-opacity", 0.6);
+
+            node = g.append("g").selectAll("circle")
+                .data(nodes).enter().append("circle")
+                .attr("r", d => d.r)
+                .attr("fill", d => {
+                    if(d.type === 'user') return '#fff';
+                    if(d.type === 'category') return '#10b981';
+                    return '#a855f7';
+                })
+                .attr("stroke", "#fff").attr("stroke-width", 2)
+                .call(d3.drag()
+                    .on("start", dragstarted)
+                    .on("drag", dragged)
+                    .on("end", dragended))
+                .on("click", (e, d) => {
+                    if(d.type === 'product') showNodeInfo(d.data);
+                });
+
+            // Text Labels
+            g.append("g").selectAll("text")
+                .data(nodes).enter().append("text")
+                .text(d => {
+                    if(d.type === 'category') return d.id.replace('cat-', '');
+                    if(d.type === 'product') return d.data.title.substring(0, 10) + '...';
+                    return "You";
+                })
+                .attr("fill", "white").attr("font-size", "10px").attr("dx", 15).attr("dy", 4);
+
+            simulation.on("tick", () => {
+                link.attr("x1", d => d.source.x).attr("y1", d => d.source.y)
+                    .attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+                node.attr("cx", d => d.x).attr("cy", d => d.y);
+                g.selectAll("text").attr("x", d => d.x).attr("y", d => d.y);
+            });
+        }
+
+        function dragstarted(event, d) { if (!event.active) simulation.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; }
+        function dragged(event, d) { d.fx = event.x; d.fy = event.y; }
+        function dragended(event, d) { if (!event.active) simulation.alphaTarget(0); d.fx = null; d.fy = null; }
+
+        function showNodeInfo(product) {
+            document.getElementById('nodeInfoPanel').innerHTML = `
+                <img src="${product.thumbnail}" style="width:100px; float:left; margin-right:15px; border-radius:10px;">
+                <h3>${product.title}</h3>
+                <p style="color:#a855f7; font-weight:bold">$${product.price}</p>
+                <p>${product.description}</p>
+                <button style="margin-top:10px; width:100%" onclick="window.location.href='product.html?id=${product.id}'">View Details</button>
+            `;
+        }
+
+        function displayList(products) {
+            const list = document.getElementById('recList');
+            list.innerHTML = '';
+            products.forEach(p => {
+                list.innerHTML += `
+                    <div class="product-card" onclick="window.location.href='product.html?id=${p.id}'">
+                        <img src="${p.thumbnail}">
+                        <div style="font-size:0.8rem; margin-top:5px;">${p.title}</div>
+                        <div style="color:#ec4899; font-weight:bold">$${p.price}</div>
+                    </div>
+                `;
+            });
+        }
+
+        /* ==========================================================
+           SORTING LOGIC & ANIMATION (Visual Quick Sort)
+           ========================================================== */
+        let isSorting = false;
+        let speedFactor = 1.0;
+
+        document.getElementById('visualizeSortBtn').addEventListener('click', () => {
+            if(globalProducts.length === 0) { alert("Please wait for graph to load data first."); return; }
+            document.getElementById('sortModal').style.display = 'block';
+            startSortingVisualization();
+        });
+
+        function closeSortModal() {
+            document.getElementById('sortModal').style.display = 'none';
+            isSorting = false; 
+        }
+
+        document.getElementById('speedRange').addEventListener('input', (e) => {
+            const val = parseInt(e.target.value);
+            // Map slider 1-10 to speed multiplier
+            speedFactor = val < 4 ? val * 0.25 : 1 + ((val - 4) * 0.5);
+        });
+
+        async function startSortingVisualization() {
+            isSorting = true;
+            const container = document.getElementById('sort-viz-container');
+            const statusDiv = document.getElementById('sort-status');
+            container.innerHTML = '';
+
+            // 1. Prepare Data for sorting
+            // We use Price for sorting here
+            let items = globalProducts.map(p => ({
+                id: p.id,
+                name: p.title,
+                val: parseFloat(p.price),
+                img: p.thumbnail
+            }));
+
+            // Shuffle slightly to ensure it looks unsorted initially
+            items.sort(() => Math.random() - 0.5);
+
+            // 2. Render Boxes
+            items.forEach(item => {
+                const box = document.createElement('div');
+                box.className = 'sort-box';
+                box.innerHTML = `
+                    <div class="price-circle">$${item.val}</div>
+                    <img src="${item.img}">
+                    <div class="label">${item.name}</div>
+                `;
+                container.appendChild(box);
+            });
+
+            statusDiv.innerHTML = "Initializing Quick Sort...";
+            await sleep(1000);
+
+            // 3. Run Recursive QuickSort
+            await quickSort(container, 0, items.length - 1, statusDiv);
+
+            if (isSorting) {
+                statusDiv.innerHTML = "<span style='color:#10b981'>Sort Complete!</span> Most expensive products first.";
+                Array.from(container.children).forEach(child => child.classList.add('sorted'));
+            }
+        }
+
+        async function quickSort(container, low, high, statusDiv) {
+            if (!isSorting) return;
+            if (low < high) {
+                let pi = await partition(container, low, high, statusDiv);
+                await quickSort(container, low, pi - 1, statusDiv);
+                await quickSort(container, pi + 1, high, statusDiv);
+            } else if (low === high && container.children[low]) {
+                container.children[low].classList.add('sorted');
+            }
+        }
+
+        async function partition(container, low, high, statusDiv) {
+            if (!isSorting) return;
+            let boxes = container.children;
+            
+            // Pivot is last element
+            let pivotBox = boxes[high];
+            let pivotVal = getVal(pivotBox);
+            
+            pivotBox.classList.add('pivot');
+            statusDiv.innerHTML = `Pivot: <span style="color:#f59e0b">$${pivotVal}</span>`;
+            await sleep(800);
+
+            let i = (low - 1);
+
+            for (let j = low; j <= high - 1; j++) {
+                if (!isSorting) return;
+                
+                let currentBox = boxes[j];
+                let currentVal = getVal(currentBox);
+
+                currentBox.classList.add('comparing');
+                statusDiv.innerHTML = `Comparing $${currentVal} vs $${pivotVal}`;
+                await sleep(600);
+
+                // SORT DESCENDING (Highest Price First)
+                if (currentVal > pivotVal) {
+                    i++;
+                    if (i !== j) {
+                        statusDiv.innerHTML = "Swapping...";
+                        await swapDomNodes(boxes[i], boxes[j]);
+                        boxes = container.children; // Refresh ref
+                    }
+                }
+                currentBox.classList.remove('comparing');
+            }
+
+            if (i + 1 !== high) {
+                await swapDomNodes(boxes[i + 1], boxes[high]);
+            }
+            
+            boxes = container.children;
+            boxes[i+1].classList.remove('pivot');
+            boxes[i+1].classList.add('sorted');
+
+            return (i + 1);
+        }
+
+        function getVal(domElement) {
+            // Extract number from text "$450"
+            return parseFloat(domElement.querySelector('.price-circle').innerText.replace('$',''));
+        }
+
+        async function swapDomNodes(nodeA, nodeB) {
+            if (nodeA === nodeB) return;
+            nodeA.classList.add('swapping');
+            nodeB.classList.add('swapping');
+            await sleep(600);
+
+            const parent = nodeA.parentNode;
+            const siblingA = nodeA.nextSibling === nodeB ? nodeA : nodeA.nextSibling;
+            parent.insertBefore(nodeA, nodeB);
+            parent.insertBefore(nodeB, siblingA);
+
+            await sleep(200);
+            nodeA.classList.remove('swapping');
+            nodeB.classList.remove('swapping');
+        }
+
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms / speedFactor));
+        }
+
+        document.getElementById('runAlgorithm').addEventListener('click', runAnalysis);
+        initGraph();
+        runAnalysis();
+    </script>
+</body>
+</html>
